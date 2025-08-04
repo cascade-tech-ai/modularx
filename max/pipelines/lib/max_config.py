@@ -18,9 +18,13 @@ import logging
 import os
 from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from max.dtype import DType
+
+# Import for type hints only - actual import happens at runtime
+if TYPE_CHECKING:
+    from .constrained_decoding import ConstrainedDecodingProvider
 from max.engine import GPUProfilingMode
 from max.nn.kv_cache import KVCacheStrategy
 
@@ -112,6 +116,9 @@ class SamplingConfig(MAXConfig):
     enable_structured_output: bool = False
     """Enable structured generation/guided decoding for the server. This allows the user to pass a json
     schema in the response_format field, which the LLM will adhere to."""
+
+    constrained_decoding_provider: Optional['ConstrainedDecodingProvider'] = None
+    """Custom constrained decoding provider. If None, uses default LLGuidance provider when structured output is enabled."""
 
     enable_variable_logits: bool = False
     """Enable the sampling graph to accept a ragged tensor of different sequences as inputs, along with

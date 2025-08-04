@@ -18,9 +18,13 @@ from __future__ import annotations
 import math
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Optional, TYPE_CHECKING
 
 import msgspec
+
+# Import for type hints only - actual import happens at runtime
+if TYPE_CHECKING:
+    from ..lib.constrained_decoding import ConstraintMatcher
 import numpy as np
 import numpy.typing as npt
 from max.interfaces import GenerationStatus, LogProbabilities, SamplingParams
@@ -252,11 +256,11 @@ class TextContext(msgspec.Struct, tag=True, kw_only=True, omit_defaults=True):
 
         return ret_list
 
-    def set_matcher(self, matcher: llguidance.LLMatcher) -> None:  # type: ignore
+    def set_matcher(self, matcher: Optional['ConstraintMatcher']) -> None:
         self._matcher = matcher
 
     @property
-    def matcher(self) -> Optional[llguidance.LLMatcher]:  # type: ignore
+    def matcher(self) -> Optional['ConstraintMatcher']:
         return self._matcher
 
     def rollback(self, idx: int) -> None:

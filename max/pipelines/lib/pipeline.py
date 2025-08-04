@@ -36,6 +36,8 @@ from typing import (
 import llguidance.hf
 import llguidance.numpy
 import numpy as np
+
+from .constrained_decoding import LLGuidanceProvider
 import numpy.typing as npt
 from llguidance import LLMatcher
 from max.driver import Device, Tensor, load_devices
@@ -575,6 +577,12 @@ class TextGenerationPipeline(
             self._tokenizer_info = llguidance.hf.from_tokenizer(
                 self.tokenizer, n_vocab=self.vocab_size
             )
+            
+            # Initialize constrained decoding provider
+            if pipeline_config.sampling_config.constrained_decoding_provider:
+                self.constrained_decoding_provider = pipeline_config.sampling_config.constrained_decoding_provider
+            else:
+                self.constrained_decoding_provider = LLGuidanceProvider(self._tokenizer_info)
 
         # Initialize Session.
         session = InferenceSession(devices=self._devices)
@@ -678,7 +686,7 @@ class TextGenerationPipeline(
 
         if self._pipeline_config.sampling_config.enable_structured_output:
             assert self.vocab_size is not None
-            bitmask = llguidance.numpy.allocate_token_bitmask(
+            bitmask = self.constrained_decoding_provider.allocate_bitmask(
                 len(batch), self.vocab_size
             )
         else:
@@ -693,21 +701,12 @@ class TextGenerationPipeline(
                     raise ValueError(msg)
 
                 try:
-                    serialized_grammar = LLMatcher.grammar_from_json_schema(
-                        context.json_schema,
-                        defaults={
-                            "whitespace_flexible": False,
-                        },
-                    )
-                    matcher = LLMatcher(
-                        self._tokenizer_info, serialized_grammar
-                    )
+                    matcher = self.constrained_decoding_provider.create_matcher(context)
                     context.set_matcher(matcher)
                 except Exception as e:
-                    msg = f"Json schema provided in request cannot be compiled to valid grammar. \
-                    Please update your json schema to produce valid structured output. From llguidance: {e}"
+                    msg = f"Context constraints cannot be compiled to valid matcher: {e}"
                     logger.warning(msg)
-                    # I am removing the json_schema, so it doesn't try to load the grammar repeatedly.
+                    # Clear constraint info so it doesn't try repeatedly
                     context.json_schema = None  # type: ignore
 
             if context.matcher:
@@ -730,9 +729,7 @@ class TextGenerationPipeline(
                 and context.matcher
                 and bitmask is not None
             ):
-                llguidance.numpy.fill_next_token_bitmask(
-                    context.matcher, bitmask, index=i
-                )
+                context.matcher.fill_bitmask(bitmask, index=i)
 
         # `fetch` may shorten the input context by bumping the start_idx.
         tracer.next("fetch_kv_cache")
